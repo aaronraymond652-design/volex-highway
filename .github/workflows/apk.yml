@@ -1,0 +1,76 @@
+name: Build Volex Highway APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Prepare game
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+
+      - name: Initialize Android
+        run: |
+          npx cap init "Volex Highway" com.volex.highway --web-dir www
+          npx cap add android
+
+      - name: Configure Android
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = "android/app/src/main/AndroidManifest.xml"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          android = "{http://schemas.android.com/apk/res/android}"
+
+          tree = ET.parse(path)
+          root = tree.getroot()
+
+          permission = "android.permission.CAMERA"
+          if not any(p.get(android + "name") == permission for p in root.findall("uses-permission")):
+              ET.SubElement(root, "uses-permission", {android + "name": permission})
+
+          for activity in root.findall("application/activity"):
+              if activity.get(android + "name") == ".MainActivity":
+                  activity.set(android + "screenOrientation", "sensorLandscape")
+
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          PY
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: volex-highway-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
